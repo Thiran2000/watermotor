@@ -4,6 +4,7 @@
 <title>Pump Monitor</title>
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#0b4fb3">
+<script>try{var t=localStorage.getItem("theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="icon" type="image/png" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="mobile-web-app-capable" content="yes">
@@ -152,9 +153,13 @@ body.run #pstate::before{background:var(--ok);animation:runpulse 1.6s ease-out i
 .tabs button svg{transition:transform .35s cubic-bezier(.3,1.5,.5,1)}
 .warn:not([hidden]){border-left:4px solid var(--warn)}
 .err:not([hidden]){border-left:4px solid #fff;box-shadow:0 8px 22px -10px rgba(198,40,40,.7)}
-.kv b{color:var(--deep)}@media (prefers-color-scheme:dark){.kv b{color:#cfe2ff}}
+.kv b{color:var(--deep)}@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .kv b{color:#cfe2ff}}:root[data-theme=dark] .kv b{color:#cfe2ff}
 input[type=range]{height:6px}
 input:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(27,111,224,.18);outline:0}
+/* ---- theme switch, cost, long-run ---- */
+:root[data-theme="dark"]{--bg:#07121f;--card:#0e2038;--ink:#e6f0ff;--mute:#8aa3c6;--line:#1c3556;--hero1:#1a5fc4;--hero2:#082a63}
+#eT,#eF,#e30{font-size:19px;white-space:nowrap}#eT,#eF,#e30{color:var(--warn)}
+#longW{border-left-color:#e53935;background:rgba(229,57,53,.14)}
 </style></head><body>
 <div class="hero">
  <div class="top"><div class="brand">Pump Monitor</div><div class="pill" id="conn">Demo mode</div></div>
@@ -193,6 +198,7 @@ input:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(27,111,224,.18);o
 <div id="install" class="inst" hidden><span>Install Pump Monitor on your phone</span><button class="btn" id="instBtn">Install</button><button class="x" id="instX" aria-label="Dismiss">×</button></div>
 <div id="fault" class="err" role="alert" hidden><div id="faultMsg"></div><button class="btn" id="clrFault" hidden>Clear fault</button></div>
 <section id="home" class="on">
+ <div id="longW" class="warn" role="alert" hidden></div>
  <div class="card"><h2>Pump</h2>
   <div class="row"><div class="stat"><b id="pstate">--</b><span id="pmode">--</span></div>
   </div>
@@ -204,6 +210,12 @@ input:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(27,111,224,.18);o
   <div class="stat"><b id="hR">--</b><span>minutes pump ran</span></div>
   <div class="stat"><b id="hS">--</b><span>pump starts</span></div>
   </div></div>
+ <div class="card"><h2>Electricity cost (estimate)</h2>
+  <div class="grid" style="grid-template-columns:repeat(3,1fr)">
+  <div class="stat"><b id="eT">--</b><span>today</span></div>
+  <div class="stat"><b id="eF">--</b><span>per fill, average</span></div>
+  <div class="stat"><b id="e30">--</b><span>last 30 days</span></div></div>
+  <div class="note" id="eN">Pump run time × motor power × price. Set the power and price in Control.</div></div>
  <div class="card"><h2>Used in the last 24 hours (estimate)</h2>
   <div class="stat"><b id="uEst">--</b><span>liters, worked out by this app from level drops</span></div>
   <div class="note">Counts only the time the pump was off. Use while the pump runs is not included, so the real figure can be higher. It needs the app to have been open during that time.</div></div>
@@ -236,6 +248,9 @@ input:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(27,111,224,.18);o
   <div class="grid"><div><label>From</label><input type="time" id="schS" value="22:00"></div><div><label>Until</label><input type="time" id="schE" value="05:00"></div></div>
   <div class="note">Outside the window the pump stays off, unless the tank falls below half of the pump-on level.</div></div>
  <button class="btn" id="save">Save to pump controller</button>
+<div class="card"><h2>Appearance</h2>
+  <div class="seg"><button class="btn alt" data-th="auto">Auto</button><button class="btn alt" data-th="light">Light</button><button class="btn alt" data-th="dark">Dark</button></div>
+  <div class="note">Auto follows your phone setting.</div></div>
 <div class="card" id="notifCard"><h2>Notifications</h2>
   <div class="row"><span>Enable notifications</span><input type="checkbox" class="chk" id="nEn"></div>
   <div class="row" style="margin-top:12px"><span>Pump started or stopped</span><input type="checkbox" class="chk" id="nPump"></div>
@@ -244,8 +259,15 @@ input:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(27,111,224,.18);o
   <div class="row" style="margin-top:12px"><span>Tank full</span><input type="checkbox" class="chk" id="nFull"></div>
   <div class="row" style="margin-top:12px"><span>Sensor or pump fault</span><input type="checkbox" class="chk" id="nFault"></div>
   <div class="row" style="margin-top:12px"><span>Connection lost or restored</span><input type="checkbox" class="chk" id="nConn"></div>
+  <div class="row" style="margin-top:12px"><span>Pump running too long</span><input type="checkbox" class="chk" id="nLong"></div>
   <button class="btn alt" id="nTest">Send test notification</button>
   <div class="note" id="nMsg"></div></div>
+<div class="card"><h2>Pump limits and electricity</h2>
+  <label>Warn when the pump runs longer than (minutes, 0 = off)</label><input type="text" inputmode="numeric" id="lgMin">
+  <label>Motor power (watts)</label><input type="text" inputmode="decimal" id="cW">
+  <label>Electricity price per kWh</label><input type="text" inputmode="decimal" id="cP">
+  <label>Currency label</label><input type="text" id="cC" maxlength="4">
+  <div class="note">Motor power is on the pump's name plate (1 HP is about 750 W). Price is on your electricity bill. These are saved on this phone.</div></div>
 <div class="card"><h2>Remote access (Firebase)</h2>
   <div id="fbCfg"><label>Database URL (needed only once)</label><input type="text" id="fbDb" placeholder="https://your-project-default-rtdb...firebasedatabase.app">
   <label>Web API key (needed only once)</label><input type="text" id="fbKey"></div>
@@ -483,15 +505,15 @@ $("sug").onclick=()=>{readCfg();const w=H.slice(-8,-1).filter(x=>x.l>0),m=$("sug
  $("sugApply").hidden=false;};
 $("sugApply").onclick=()=>{setS("onR",pend.on);setS("offR",pend.off);readCfg();$("sugApply").hidden=true;$("sugMsg").textContent="Applied. Tap Save to send it to the pump controller.";};
 // ---- notifications (work in the browser and in the installed Chrome app shortcut) ----
-const NT=(()=>{let c={en:false,pump:true,low:true,lowAt:20,full:true,fault:true,conn:true};try{Object.assign(c,JSON.parse(LS.get("notif")||"{}"));}catch(e){}return c;})();
+const NT=(()=>{let c={en:false,pump:true,low:true,lowAt:20,full:true,fault:true,conn:true,long:true};try{Object.assign(c,JSON.parse(LS.get("notif")||"{}"));}catch(e){}return c;})();
 const nCan=()=>typeof Notification!=="undefined";
 function nSave(){LS.set("notif",JSON.stringify(NT));}
 function nMsg(t){$("nMsg").textContent=t;}
 function nUI(){
  $("nEn").checked=NT.en&&nCan()&&Notification.permission==="granted";
- [["nPump","pump"],["nLow","low"],["nFull","full"],["nFault","fault"],["nConn","conn"]].forEach(([i,k])=>$(i).checked=!!NT[k]);
+ [["nPump","pump"],["nLow","low"],["nFull","full"],["nFault","fault"],["nConn","conn"],["nLong","long"]].forEach(([i,k])=>$(i).checked=!!NT[k]);
  $("nLowR").value=NT.lowAt;$("nLowV").textContent=NT.lowAt+"%";
- const off=!$("nEn").checked;["nPump","nLow","nLowR","nFull","nFault","nConn","nTest"].forEach(i=>$(i).disabled=off);
+ const off=!$("nEn").checked;["nPump","nLow","nLowR","nFull","nFault","nConn","nLong","nTest"].forEach(i=>$(i).disabled=off);
  if(!nCan())nMsg("This browser does not support notifications. On iPhone, add the app to the Home Screen first.");
  else if(Notification.permission==="denied")nMsg("Notifications are blocked. In Chrome, open the site settings for this app and allow Notifications.");
  else nMsg("Alerts are sent while the app is open or running in the background. When the app is on screen they are not repeated.");}
@@ -512,7 +534,7 @@ $("nEn").onchange=async()=>{
   if(NT.en)notify("Notifications are on","You will be told about the pump and the water level.","test",true);
  }else NT.en=false;
  nSave();nUI();};
-[["nPump","pump"],["nLow","low"],["nFull","full"],["nFault","fault"],["nConn","conn"]].forEach(([i,k])=>$(i).onchange=()=>{NT[k]=$(i).checked;nSave();});
+[["nPump","pump"],["nLow","low"],["nFull","full"],["nFault","fault"],["nConn","conn"],["nLong","long"]].forEach(([i,k])=>$(i).onchange=()=>{NT[k]=$(i).checked;nSave();});
 $("nLowR").oninput=()=>{NT.lowAt=+$("nLowR").value;$("nLowV").textContent=NT.lowAt+"%";nSave();};
 $("nTest").onclick=()=>notify("Pump Monitor","Test notification. Water level "+Math.round(S.pct)+"%.","test",true);
 let nLowSent=false,nFullSent=false;
@@ -524,6 +546,26 @@ function nLevels(){                                                    // level 
  if(p>=fullAt){if(!nFullSent){nFullSent=true;if(NT.full)notify("Tank full","The tank has reached "+p+"%.","full");}}
  else if(p<fullAt-5)nFullSent=false;}
 nUI();
+// ---- theme ----
+function setTheme(t,save){const r=document.documentElement;if(t==="light"||t==="dark")r.dataset.theme=t;else delete r.dataset.theme;
+ if(save)LS.set("theme",t);document.querySelectorAll("[data-th]").forEach(b=>b.classList.toggle("alt",b.dataset.th!==t));}
+document.querySelectorAll("[data-th]").forEach(b=>b.onclick=()=>setTheme(b.dataset.th,1));
+setTheme(LS.get("theme")||"auto");
+// ---- pump limits and electricity cost ----
+const PC=(()=>{let c={min:60,w:750,price:30,cur:"LKR"};try{Object.assign(c,JSON.parse(LS.get("pcfg")||"{}"));}catch(e){}return c;})();
+[["lgMin","min"],["cW","w"],["cP","price"],["cC","cur"]].forEach(([i,k])=>{$(i).value=PC[k];
+ $(i).oninput=()=>{const v=$(i).value;PC[k]=k==="cur"?v:(+v||0);LS.set("pcfg",JSON.stringify(PC));renderHome();};});
+const kwh=m=>PC.w/1000*m/60,money=m=>kwh(m)*PC.price;
+const fmtM=v=>PC.cur+" "+(v>=100?Math.round(v):v.toFixed(2));
+let pSince=null,longWarned=false;
+function longRun(){const el=$("longW");
+ if(S.pump&&!S.fault&&!S.stale){if(pSince==null)pSince=Date.now();
+  const m=(Date.now()-pSince)/60000;
+  if(PC.min>0&&m>=PC.min){el.hidden=false;el.textContent="The pump has been running for "+Math.round(m)+" minutes. Check the tank level, the valve and for leaks, or switch the pump off.";
+   if(!longWarned){longWarned=true;addEv("Pump running too long");if(NT.long)notify("Pump running too long","Running for "+Math.round(m)+" minutes. Water level "+Math.round(S.pct)+"%.","long");}
+   return;}}
+ else if(!S.stale){pSince=null;longWarned=false;}
+ el.hidden=true;}
 const EV=[];let pp=null,pf=null,ps=null,lastUp=null;
 const hhmm=()=>new Date().toTimeString().slice(0,5);
 function addEv(t){EV.unshift({t,w:hhmm()});if(EV.length>6)EV.pop();}
@@ -531,12 +573,15 @@ function track(){
  if(pp!==null&&S.pump!==pp){addEv(S.pump?"Pump started":"Pump stopped");if(NT.pump)notify(S.pump?"Pump started":"Pump stopped","Water level "+Math.round(S.pct)+"%.","pump");}
  if(pf!==null&&S.fault!==pf){addEv(S.fault?"Fault: "+S.fault.replace("_"," "):"Fault cleared");if(NT.fault)notify(S.fault?"Pump fault":"Fault cleared",S.fault?(FM[S.fault]||"Sensor fault. The pump has been stopped."):"The pump controller is working normally again.","fault");}
  if(ps!==null&&S.stale!==ps){addEv(S.stale?"Connection lost":"Connection restored");if(NT.conn)notify(S.stale?"Connection lost":"Connection restored",S.stale?"Lost contact with the pump controller.":"Connected to the pump controller again.","conn");}
- nLevels();
+ nLevels();longRun();
  pp=S.pump;pf=S.fault;ps=S.stale;if(!S.stale)lastUp=new Date();}
 function fmtH(h){if(!isFinite(h)||h<0)return "--";if(h<1)return Math.max(1,Math.round(h*60))+" min";if(h<48)return h.toFixed(1)+" h";return Math.round(h/24)+" days";}
 function renderHome(){
  const t=H.length?H[H.length-1]:null;
  tween($("uEst"),Math.round(useEst()));
+ {const sm=(a,k)=>a.reduce((x,y)=>x+y[k],0),r7=sm(H.slice(-7),"r"),s7=sm(H.slice(-7),"s"),r30=sm(H.slice(-30),"r");
+  $("eT").textContent=fmtM(money(t?t.r:0));$("e30").textContent=fmtM(money(r30));$("eF").textContent=s7>0?fmtM(money(r7/s7)):"--";
+  $("eN").textContent=PC.w>0&&PC.price>0?"About "+kwh(r30).toFixed(1)+" kWh in 30 days, at "+PC.w+" W and "+PC.cur+" "+PC.price+" per kWh.":"Set the motor power and price in Control to see the cost.";}
  if(t){tween($("hL"),Math.round(t.l));tween($("hR"),Math.round(t.r));tween($("hS"),t.s);}
  const man=S.mode==="manual";
  ["hAuto","mAuto"].forEach(i=>$(i).classList.toggle("alt",man));["hMan","mMan"].forEach(i=>$(i).classList.toggle("alt",!man));
