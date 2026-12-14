@@ -171,6 +171,9 @@ section.on>*:nth-child(9){animation-delay:0.40s}
   <div class="stat"><b id="hR">--</b><span>minutes pump ran</span></div>
   <div class="stat"><b id="hS">--</b><span>pump starts</span></div>
   </div></div>
+ <div class="card"><h2>Used in the last 24 hours (estimate)</h2>
+  <div class="stat"><b id="uEst">--</b><span>liters, worked out by this app from level drops</span></div>
+  <div class="note">Counts only the time the pump was off. Use while the pump runs is not included, so the real figure can be higher. It needs the app to have been open during that time.</div></div>
  <div class="card"><h2>Outlook</h2>
   <div class="stat"><b id="fcMain">--</b><span id="fcSub">--</span></div>
   <div class="grid" style="margin-top:14px">
@@ -265,6 +268,11 @@ section.on>*:nth-child(9){animation-delay:0.40s}
   <label>Tank volume (liters)</label><input type="text" inputmode="numeric" id="tank" value="600">
   <div class="note">Two tanks joined at the bottom share one water level. Enter their combined volume, or let the app learn it.</div>
   <label>Pump flow rate, liters per minute (optional)</label><input type="text" inputmode="decimal" id="flow" value="0">
+  <details style="margin-top:12px"><summary style="cursor:pointer;font-size:14px;color:var(--blue)">Measure the flow rate with a bucket</summary>
+   <label>Bucket size (liters)</label><input type="text" inputmode="decimal" id="bkL" value="20">
+   <label>Seconds the pump took to fill it</label><input type="text" inputmode="decimal" id="bkS" placeholder="e.g. 45">
+   <button class="btn alt" id="bkGo">Calculate and use this flow</button>
+   <div class="note" id="bkMsg">Run the pump into the bucket with the normal outlet, time it, then tap the button. Tap Save afterwards.</div></details>
   <div class="row" style="margin-top:12px"><span>Learn tank volume from fills</span><input type="checkbox" class="chk" id="learn" checked></div>
   <div class="note" id="learnNote">Needs the pump flow rate or a flow sensor. Each fill of 5% or more teaches the volume. Fills while water is in use read low.</div>
 </div>
@@ -495,6 +503,7 @@ function track(){
 function fmtH(h){if(!isFinite(h)||h<0)return "--";if(h<1)return Math.max(1,Math.round(h*60))+" min";if(h<48)return h.toFixed(1)+" h";return Math.round(h/24)+" days";}
 function renderHome(){
  const t=H.length?H[H.length-1]:null;
+ tween($("uEst"),Math.round(useEst()));
  if(t){tween($("hL"),Math.round(t.l));tween($("hR"),Math.round(t.r));tween($("hS"),t.s);}
  const man=S.mode==="manual";
  ["hAuto","mAuto"].forEach(i=>$(i).classList.toggle("alt",man));["hMan","mMan"].forEach(i=>$(i).classList.toggle("alt",!man));
@@ -575,14 +584,18 @@ function push(){lv.push(S.pct);if(lv.length>24){lv.shift();}}
 // ---- 24 hour level chart ----
 const HR=3600000;let LV=[],SV=null;
 try{LV=JSON.parse(LS.get("lvh")||"[]");}catch(e){}
-function lvRec(p){const n=Date.now(),l=LV[LV.length-1];if(l&&n-l.t<120000)return;
- LV.push({t:n,p:Math.round(p*10)/10});LV=LV.filter(x=>n-x.t<=24*HR);LS.set("lvh",JSON.stringify(LV));}
+function lvRec(p,r){const n=Date.now(),l=LV[LV.length-1];if(l&&n-l.t<120000)return;
+ LV.push({t:n,p:Math.round(p*10)/10,r:r?1:0});LV=LV.filter(x=>n-x.t<=24*HR);LS.set("lvh",JSON.stringify(LV));}
 function lvSeries(){const n=Date.now(),lab=[];let out=[];
  for(let i=0;i<24;i++){const a=n-(24-i)*HR,b=a+HR,s=LV.filter(x=>x.t>=a&&x.t<b);
   out.push(s.length?Math.round(s.reduce((t,x)=>t+x.p,0)/s.length):0);
   lab.push(i===23?"now":i%6===0?new Date(b).toTimeString().slice(0,5):"");}
  if(SV&&SV.length){out=SV.slice(-24);while(out.length<24)out.unshift(0);}   // controller log wins when available
  return {out,lab};}
+function useEst(){let d=0;for(let i=1;i<LV.length;i++){const a=LV[i-1],b=LV[i];if(!a.r&&!b.r&&b.t-a.t<3*HR&&a.p>b.p)d+=a.p-b.p;}return d/100*cfg.tank;}
+$("bkGo").onclick=()=>{const L=+$("bkL").value,t=+$("bkS").value,m=$("bkMsg");
+ if(!(L>0&&t>0)){m.textContent="Enter the bucket size and the seconds.";return;}
+ const f=Math.round(L/t*60*10)/10;$("flow").value=f;readCfg();m.textContent="Flow rate set to "+f+" L per minute. Tap Save to send it to the pump controller.";};
 async function loadLv(){if(!base)return;
  try{const v=await (await F(base+"/api/levels")).json(),a=(Array.isArray(v)?v:Object.values(v||{})).map(x=>+(x&&x.p!==undefined?x.p:x)||0);
   if(a.length)SV=a;}catch(e){}}
@@ -621,7 +634,7 @@ async function tick0(){
  if(base){
   try{const r=await F(base+"/api/status");const d=await r.json();
    const lf=levelFilter(+d.level_pct,!!d.pump,!!d.fault);
-   S={pct:lf,dist:fixDist(d.distance_cm,+d.level_pct,lf),pump:held("pump",d.pump),mode:held("mode",d.mode),runMin:d.run_min,fault:d.fault||"",latched:!!d.fault_latched,stale:false};fails=0;lvRec(lf);
+   S={pct:lf,dist:fixDist(d.distance_cm,+d.level_pct,lf),pump:held("pump",d.pump),mode:held("mode",d.mode),runMin:d.run_min,fault:d.fault||"",latched:!!d.fault_latched,stale:false};fails=0;lvRec(lf,S.pump);
    syncUI(d);learnUI(d);cfg.on=held("on",+d.on_pct||cfg.on);cfg.off=held("off",+d.off_pct||cfg.off);checkSave(d);const due=tickN++%12===0;if(needHist||due){loadHist();loadLv();}$("conn").textContent="Connected";
   }catch(e){$("conn").textContent="Can't reach pump";needHist=true;histNote();if(++fails>=(Date.now()<fastUntil?6:2))S.stale=true;}
  }else{ // demo simulation
