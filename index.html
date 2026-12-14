@@ -176,7 +176,7 @@ section.on>*:nth-child(9){animation-delay:0.40s}
   <div class="grid" style="margin-top:14px">
   <div class="stat"><b id="fcLeft">--</b><span>liters in the tank</span></div>
   <div class="stat"><b id="fcRes">--</b><span>liters before pump starts</span></div></div></div>
- <div class="card"><h2>Water level, last 24 samples</h2><svg id="lvlChart" class="ch" viewBox="0 0 320 170"></svg></div>
+ <div class="card"><h2>Water level, last 24 hours</h2><svg id="lvlChart" class="ch" viewBox="0 0 320 170"></svg></div>
  <div class="card"><h2>System</h2>
   <div class="kv"><span>Controller</span><b id="sysC">--</b></div>
   <div class="kv"><span>Level sensor</span><b id="sysS">--</b></div>
@@ -383,6 +383,7 @@ async function cloudFetch(p){
  if(path==="/api/status"){const d=await db("GET","/pump/status");
   if(!d||!d.ts||Date.now()-d.ts>60000)throw new Error("controller offline");return JR(d);}
  if(path==="/api/history")return JR((await db("GET","/pump/history"))||[]);
+ if(path==="/api/levels")return JR((await db("GET","/pump/levels"))||[]);
  let cmd=null;
  if(path==="/api/set")cmd={set:prm};else if(path==="/api/clearfault")cmd={clearfault:1};else if(path==="/api/calibrate")cmd={cal:prm};else if(path==="/api/maint")cmd={maint:prm.action};
  if(!cmd)throw new Error("unknown request");
@@ -567,9 +568,24 @@ function render(){
  $("status").textContent=S.fault?"Pump stopped: fault":S.stale?"No connection":lvl+(S.pump?" · pump running":"");
  $("sdot").style.background=bad?"#ff5a5a":lc;
  $("pstate").textContent=S.pump?"Running":"Stopped";$("pmode").textContent=S.mode==="auto"?"Automatic mode":"Manual mode";
- bars($("lvlChart"),lv,100,"#2a86f0",lv.map((_,i)=>i===0?"earlier":i===lv.length-1?"now":""),{fixed:100,unit:"%",all:true,lines:[{v:cfg.on,c:"#e08a1b",t:"On "+cfg.on+"%"},{v:cfg.off,c:"#12a36b",t:"Off "+cfg.off+"%"}]});renderHist();renderHome();
+ const ls=base?lvSeries():{out:lv,lab:lv.map((_,i)=>i===0?"earlier":i===lv.length-1?"now":"")};
+ bars($("lvlChart"),ls.out,100,"#2a86f0",ls.lab,{fixed:100,unit:"%",all:true,lines:[{v:cfg.on,c:"#e08a1b",t:"On "+cfg.on+"%"},{v:cfg.off,c:"#12a36b",t:"Off "+cfg.off+"%"}]});renderHist();renderHome();
 }
 function push(){lv.push(S.pct);if(lv.length>24){lv.shift();}}
+// ---- 24 hour level chart ----
+const HR=3600000;let LV=[],SV=null;
+try{LV=JSON.parse(LS.get("lvh")||"[]");}catch(e){}
+function lvRec(p){const n=Date.now(),l=LV[LV.length-1];if(l&&n-l.t<120000)return;
+ LV.push({t:n,p:Math.round(p*10)/10});LV=LV.filter(x=>n-x.t<=24*HR);LS.set("lvh",JSON.stringify(LV));}
+function lvSeries(){const n=Date.now(),lab=[];let out=[];
+ for(let i=0;i<24;i++){const a=n-(24-i)*HR,b=a+HR,s=LV.filter(x=>x.t>=a&&x.t<b);
+  out.push(s.length?Math.round(s.reduce((t,x)=>t+x.p,0)/s.length):0);
+  lab.push(i===23?"now":i%6===0?new Date(b).toTimeString().slice(0,5):"");}
+ if(SV&&SV.length){out=SV.slice(-24);while(out.length<24)out.unshift(0);}   // controller log wins when available
+ return {out,lab};}
+async function loadLv(){if(!base)return;
+ try{const v=await (await F(base+"/api/levels")).json(),a=(Array.isArray(v)?v:Object.values(v||{})).map(x=>+(x&&x.p!==undefined?x.p:x)||0);
+  if(a.length)SV=a;}catch(e){}}
 function beat(){if(base==="cloud:"&&cloud&&!document.hidden){db("PUT","/pump/cmds/_hb",{t:{".sv":"timestamp"}}).catch(()=>{});}}   // tells the controller the app is open, so it listens every second
 let hold_={},fastUntil=0,lastTick=0,saveChk=null,saveTimer=0,ticking=false;
 const holdFor=20000;
@@ -605,8 +621,8 @@ async function tick0(){
  if(base){
   try{const r=await F(base+"/api/status");const d=await r.json();
    const lf=levelFilter(+d.level_pct,!!d.pump,!!d.fault);
-   S={pct:lf,dist:fixDist(d.distance_cm,+d.level_pct,lf),pump:held("pump",d.pump),mode:held("mode",d.mode),runMin:d.run_min,fault:d.fault||"",latched:!!d.fault_latched,stale:false};fails=0;
-   syncUI(d);learnUI(d);cfg.on=held("on",+d.on_pct||cfg.on);cfg.off=held("off",+d.off_pct||cfg.off);checkSave(d);const due=tickN++%12===0;if(needHist||due)loadHist();$("conn").textContent="Connected";
+   S={pct:lf,dist:fixDist(d.distance_cm,+d.level_pct,lf),pump:held("pump",d.pump),mode:held("mode",d.mode),runMin:d.run_min,fault:d.fault||"",latched:!!d.fault_latched,stale:false};fails=0;lvRec(lf);
+   syncUI(d);learnUI(d);cfg.on=held("on",+d.on_pct||cfg.on);cfg.off=held("off",+d.off_pct||cfg.off);checkSave(d);const due=tickN++%12===0;if(needHist||due){loadHist();loadLv();}$("conn").textContent="Connected";
   }catch(e){$("conn").textContent="Can't reach pump";needHist=true;histNote();if(++fails>=(Date.now()<fastUntil?6:2))S.stale=true;}
  }else{ // demo simulation
   const was=S.pump;if(S.mode==="auto"){if(S.pct<cfg.on)S.pump=true;if(S.pct>=cfg.off)S.pump=false;}if(S.fault)S.pump=false;
